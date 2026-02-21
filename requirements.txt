@@ -1,0 +1,13 @@
+# TerraFusion Measurement API - Python dependencies
+# Install: pip install -r requirements.txt
+
+fastapi==0.129.0
+uvicorn==0.41.0
+rasterio==1.5.0
+numpy==2.4.2
+scipy==1.17.0
+pandas==3.0.1
+shapely==2.1.2
+pyproj==3.7.2
+titiler.core
+

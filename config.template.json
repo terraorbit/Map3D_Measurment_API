@@ -1,0 +1,22 @@
+{
+    "dsm_cog_url": "dsm_cog/dsm.tif",
+    "ortho_tiles_url": "https://your-bucket.s3.region.amazonaws.com/path/to/ortho_tiles/{z}/{x}/{-y}.png",
+    "ept_url": "",
+    "default_colormap": "gist_earth",
+
+    "server": {
+        "host": "0.0.0.0",
+        "port": 8001,
+        "log_level": "info"
+    },
+
+    "frontend": {
+        "port": 8080
+    },
+
+    "gdal": {
+        "vsi_cache_size_mb": 5,
+        "http_multiplex": true,
+        "merge_consecutive_ranges": true
+    }
+}

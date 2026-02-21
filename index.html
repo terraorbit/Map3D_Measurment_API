@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TerraFusion — DSM Terrain Viewer &amp; Measurements</title>
+
+  <!-- OpenLayers -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@8.2.0/ol.css" />
+  <script src="https://cdn.jsdelivr.net/npm/ol@8.2.0/dist/ol.js"></script>
+  <!-- D3.js for elevation profile -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; font-family: 'Segoe UI', sans-serif; }
+    #map { width: 100%; height: 100%; }
+
+    /* -------- Shared panel style -------- */
+    .panel {
+      position: absolute;
+      background: rgba(20, 20, 28, 0.92);
+      color: #eee;
+      border-radius: 10px;
+      font-size: 13px;
+      z-index: 10;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 2px 12px rgba(0,0,0,.45);
+    }
+    .panel.hidden { display: none !important; }
+
+    /* -------- Legend (colour-bar) -------- */
+    #legend {
+      bottom: 28px; left: 12px;
+      padding: 6px 10px 5px;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    #legend-title { color: #ddd; font-size: 10px; margin-bottom: 3px; letter-spacing: .3px; }
+    #colorbar { width: 160px; height: 10px; border-radius: 3px; border: 1px solid rgba(255,255,255,.2); }
+    #legend-labels { width: 160px; display: flex; justify-content: space-between; color: #bbb; font-size: 9px; margin-top: 2px; }
+
+    /* -------- Info box -------- */
+    #info { top: 12px; right: 12px; padding: 10px 16px; min-width: 200px; }
+    #info .label { color: #aaa; font-size: 11px; }
+    #info .value { font-weight: 600; margin-bottom: 4px; }
+
+    /* -------- Layer switcher -------- */
+    #layer-switcher { top: 12px; left: 12px; padding: 10px 14px; }
+    #layer-switcher label { display: block; margin: 4px 0; cursor: pointer; }
+    #layer-switcher input { margin-right: 6px; }
+
+    /* -------- Opacity slider -------- */
+    #opacity-ctrl {
+      bottom: 28px; right: 12px; padding: 6px 12px;
+      font-size: 11px; display: flex; align-items: center; gap: 8px;
+    }
+    #opacity-ctrl input[type=range] { width: 120px; }
+
+    /* -------- Measurement toolbar -------- */
+    #measure-toolbar {
+      top: 12px; left: 50%; transform: translateX(-50%);
+      padding: 6px 10px; display: flex; gap: 4px; align-items: center;
+    }
+    #measure-toolbar button {
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.15);
+      color: #ddd; border-radius: 6px;
+      padding: 7px 14px; font-size: 12px;
+      cursor: pointer; transition: all .15s;
+      display: flex; align-items: center; gap: 5px;
+    }
+    #measure-toolbar button:hover { background: rgba(255,255,255,.18); color: #fff; }
+    #measure-toolbar button.active {
+      background: rgba(56,152,255,.35); border-color: rgba(56,152,255,.6); color: #fff;
+    }
+    #measure-toolbar .sep {
+      width: 1px; height: 22px; background: rgba(255,255,255,.15); margin: 0 4px;
+    }
+
+    /* -------- Results panel -------- */
+    #results-panel {
+      top: 60px; right: 12px; padding: 14px 18px;
+      min-width: 280px; max-width: 380px; max-height: calc(100vh - 100px);
+      overflow-y: auto;
+    }
+    #results-panel h3 {
+      font-size: 14px; margin-bottom: 8px; color: #7cb9ff;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    #results-panel h3 .close-btn {
+      cursor: pointer; background: none; border: none; color: #aaa;
+      font-size: 18px; line-height: 1;
+    }
+    #results-panel h3 .close-btn:hover { color: #fff; }
+    .result-row {
+      display: flex; justify-content: space-between;
+      padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.06);
+    }
+    .result-row .rlabel { color: #aaa; font-size: 12px; }
+    .result-row .rvalue { font-weight: 600; font-size: 13px; }
+
+    /* -------- Action buttons in results -------- */
+    .result-actions {
+      margin-top: 10px; padding-top: 8px;
+      border-top: 1px solid rgba(255,255,255,.1);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .result-actions .action-btn {
+      background: rgba(56,152,255,.2); border: 1px solid rgba(56,152,255,.4);
+      color: #7cb9ff; border-radius: 6px; padding: 8px 14px;
+      font-size: 12px; cursor: pointer; transition: all .15s;
+      display: flex; align-items: center; gap: 6px; justify-content: center;
+    }
+    .result-actions .action-btn:hover {
+      background: rgba(56,152,255,.35); color: #fff;
+    }
+    .result-actions .action-btn:disabled {
+      opacity: .4; cursor: not-allowed;
+    }
+    .result-actions .action-btn.computing {
+      opacity: .6; pointer-events: none;
+    }
+
+    /* Volume options row */
+    .volume-options {
+      margin-top: 8px; padding-top: 8px;
+      border-top: 1px solid rgba(255,255,255,.08);
+    }
+    .volume-options label {
+      display: block; color: #aaa; font-size: 11px; margin-bottom: 4px;
+    }
+    .volume-options select {
+      width: 100%; padding: 6px 8px; border-radius: 5px;
+      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.15);
+      color: #eee; font-size: 12px; margin-bottom: 6px; outline: none;
+    }
+    .volume-options select:focus { border-color: rgba(56,152,255,.5); }
+    .volume-options input[type=number] {
+      width: 100%; padding: 6px 8px; border-radius: 5px;
+      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.15);
+      color: #eee; font-size: 12px; margin-bottom: 6px; outline: none;
+    }
+    .volume-options input[type=number]:focus { border-color: rgba(56,152,255,.5); }
+
+    /* Volume results sub-section */
+    .volume-results {
+      margin-top: 8px; padding-top: 8px;
+      border-top: 1px solid rgba(56,152,255,.2);
+    }
+    .volume-results h4 {
+      font-size: 12px; color: #7cb9ff; margin-bottom: 6px;
+    }
+
+    /* -------- Profile chart container -------- */
+    #profile-container {
+      bottom: 60px; left: 50%; transform: translateX(-50%);
+      width: 60vw; min-width: 400px; max-width: 900px;
+      padding: 12px 16px 8px;
+    }
+    #profile-container h4 { font-size: 12px; color: #7cb9ff; margin-bottom: 6px; }
+    #profile-toolbar {
+      display: flex; gap: 3px; margin-bottom: 6px; align-items: center;
+    }
+    #profile-toolbar button {
+      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12);
+      color: #ccc; border-radius: 4px; padding: 3px 8px; font-size: 11px;
+      cursor: pointer; display: flex; align-items: center; gap: 3px; transition: all .15s;
+    }
+    #profile-toolbar button:hover { background: rgba(255,255,255,.18); color: #fff; }
+    #profile-toolbar button.active { background: rgba(56,152,255,.35); border-color: rgba(56,152,255,.6); color: #fff; }
+    #profile-toolbar .psep { width: 1px; height: 16px; background: rgba(255,255,255,.12); margin: 0 2px; }
+    #profile-chart { width: 100%; height: 200px; position: relative; }
+    #profile-chart svg { width: 100%; height: 100%; }
+    .profile-area { fill: rgba(56,152,255,0.15); }
+    .profile-line { fill: none; stroke: #3898ff; stroke-width: 2; }
+    .profile-axis text { fill: #999; font-size: 10px; }
+    .profile-axis line, .profile-axis path { stroke: rgba(255,255,255,0.1); }
+    .profile-grid line { stroke: rgba(255,255,255,0.06); }
+    .profile-tooltip { position: absolute; background: rgba(0,0,0,0.8); color: #fff; padding: 6px 10px; border-radius: 4px; font-size: 11px; pointer-events: none; white-space: nowrap; z-index: 5; }
+    .profile-crosshair { stroke: rgba(255,255,255,0.3); stroke-width: 1; stroke-dasharray: 3,3; }
+    .profile-dot { fill: #3898ff; stroke: #fff; stroke-width: 1.5; }
+    .profile-selection { fill: rgba(56,152,255,0.2); stroke: rgba(56,152,255,0.5); stroke-width: 1; }
+    .profile-min-marker { fill: #ff4444; stroke: #fff; stroke-width: 1.5; }
+    .profile-max-marker { fill: #44ff44; stroke: #fff; stroke-width: 1.5; }
+    .profile-avg-line { stroke: #ffbb33; stroke-width: 1.5; stroke-dasharray: 5,3; }
+    #profile-stats {
+      position: absolute; top: 8px; left: 60px; background: rgba(0,0,0,0.75);
+      padding: 6px 10px; border-radius: 5px; font-size: 10px; color: #ddd;
+      pointer-events: none; z-index: 4; line-height: 1.6;
+    }
+    #profile-stats .ps-label { color: #888; }
+    #profile-stats .ps-min { color: #ff6666; }
+    #profile-stats .ps-max { color: #66ff66; }
+    #profile-stats .ps-avg { color: #ffcc44; }
+    #profile-stats .ps-slope { color: #88bbff; }
+    .d3-brush .selection { fill: rgba(56,152,255,0.2); stroke: rgba(56,152,255,0.6); }
+
+    /* -------- Loading spinner -------- */
+    #loading-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,.45); z-index: 999;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #loading-overlay.hidden { display: none; }
+    .spinner {
+      width: 40px; height: 40px; border: 4px solid rgba(255,255,255,.2);
+      border-top-color: #7cb9ff; border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* -------- Tooltip on map -------- */
+    .ol-tooltip {
+      position: relative; background: rgba(0,0,0,.7); color: #fff;
+      padding: 4px 8px; border-radius: 4px; font-size: 11px;
+      white-space: nowrap; pointer-events: none;
+    }
+    .ol-tooltip::after {
+      content: ''; position: absolute; top: 100%; left: 50%;
+      transform: translateX(-50%);
+      border: 5px solid transparent; border-top-color: rgba(0,0,0,.7);
+    }
+
+    /* -------- Status hint -------- */
+    #status-bar {
+      position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
+      background: rgba(20,20,28,.85); color: #bbb; padding: 4px 14px;
+      border-radius: 5px; font-size: 11px; z-index: 10;
+    }
+    #status-bar.hidden { display: none; }
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<!-- Loading overlay -->
+<div id="loading-overlay" class="hidden">
+  <div class="spinner"></div>
+</div>
+
+<!-- Layer switcher -->
+<div id="layer-switcher" class="panel">
+  <strong style="font-size:12px;">Base Map</strong>
+  <label><input type="radio" name="base" value="osm" checked /> OpenStreetMap</label>
+  <label><input type="radio" name="base" value="sat" /> Satellite (Esri)</label>
+  <label><input type="radio" name="base" value="none" /> None</label>
+  <hr style="border-color:rgba(255,255,255,.15);margin:6px 0 4px;">
+  <strong style="font-size:12px;">Overlay</strong>
+  <label><input type="checkbox" id="ortho-toggle" checked /> Ortho Image</label>
+  <label><input type="checkbox" id="dsm-toggle" checked /> DSM Layer</label>
+  <hr style="border-color:rgba(255,255,255,.15);margin:6px 0 4px;">
+  <strong style="font-size:12px;">Colormap</strong>
+  <select id="colormap-select" style="width:100%;margin-top:4px;padding:4px 6px;border-radius:5px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);color:#eee;font-size:12px;outline:none;">
+    <option value="gist_earth">Earth</option>
+    <option value="Greys">Greys</option>
+    <option value="jet">Jet</option>
+    <option value="hsv">HSV</option>
+    <option value="rainbow">Rainbow</option>
+  </select>
+</div>
+
+<!-- Coordinate / info readout -->
+<div id="info" class="panel">
+  <div class="label">Longitude</div><div class="value" id="info-lon">—</div>
+  <div class="label">Latitude</div><div class="value" id="info-lat">—</div>
+  <div class="label">Zoom</div><div class="value" id="info-zoom">—</div>
+  <div class="label">Elevation</div><div class="value" id="info-elev">—</div>
+</div>
+
+<!-- Measurement Toolbar -->
+<div id="measure-toolbar" class="panel">
+  <button id="btn-point" title="Point Elevation">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>
+    Point
+  </button>
+  <button id="btn-line" title="Line / Distance Profile">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20L20 4"/><circle cx="4" cy="20" r="2"/><circle cx="20" cy="4" r="2"/></svg>
+    Line
+  </button>
+  <button id="btn-polygon" title="Polygon Area / Perimeter / Volume">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12,2 22,20 2,20"/></svg>
+    Polygon
+  </button>
+  <div class="sep"></div>
+  <button id="btn-edit" title="Edit / Modify drawn features">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3l4 4L7 21H3v-4L17 3z"/></svg>
+    Edit
+  </button>
+  <button id="btn-clear" title="Clear all measurements">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14"/></svg>
+    Clear
+  </button>
+</div>
+
+<!-- Opacity slider -->
+<div id="opacity-ctrl" class="panel">
+  <span>DSM Opacity</span>
+  <input type="range" id="opacity" min="0" max="1" step="0.05" value="0.85" />
+  <span id="opacity-val">85%</span>
+</div>
+
+<!-- Elevation colour legend -->
+<div id="legend" class="panel">
+  <div id="legend-title">Elevation — Spectral Colour Map</div>
+  <canvas id="colorbar" width="160" height="10"></canvas>
+  <div id="legend-labels">
+    <span id="legend-low">Low</span>
+    <span id="legend-mid">Mid</span>
+    <span id="legend-high">High</span>
+  </div>
+</div>
+
+<!-- Results panel (hidden until a measurement is made) -->
+<div id="results-panel" class="panel hidden">
+  <h3>
+    <span id="results-title">Results</span>
+    <button class="close-btn" id="results-close">&times;</button>
+  </h3>
+  <div id="results-body"></div>
+</div>
+
+<!-- Profile chart (hidden until a line measurement) -->
+<div id="profile-container" class="panel hidden">
+  <h4>Elevation Profile</h4>
+  <div id="profile-toolbar">
+    <button id="prof-zoom-in" title="Zoom In">&#x1F50D;+</button>
+    <button id="prof-zoom-out" title="Zoom Out">&#x1F50D;&minus;</button>
+    <button id="prof-home" title="Reset View">&#x1F3E0;</button>
+    <div class="psep"></div>
+    <button id="prof-select" title="Select Area">&#9634; Select</button>
+  </div>
+  <div id="profile-chart"></div>
+</div>
+
+<!-- Status bar -->
+<div id="status-bar" class="hidden"></div>
+
+<script>
+// ========================================================
+//  CONFIG
+// ========================================================
+const API_BASE = 'http://localhost:8001';
+let ORTHO_TILES_URL = '';
+let dsmCogUrl = '';
+let currentColormap = 'gist_earth';
+let elevMin = 0;
+let elevMax = 100;
+
+// ========================================================
+//  Colour-map definitions (for legend)
+// ========================================================
+const colormapStops = {
+  gist_earth: [
+    [0.00, [0, 0, 0]], [0.12, [20, 50, 100]], [0.25, [30, 100, 120]],
+    [0.37, [50, 150, 80]], [0.50, [100, 180, 80]], [0.62, [160, 200, 100]],
+    [0.75, [200, 190, 130]], [0.87, [180, 160, 120]], [1.00, [255, 255, 255]]
+  ],
+  Greys: [
+    [0.00, [0, 0, 0]], [0.50, [128, 128, 128]], [1.00, [255, 255, 255]]
+  ],
+  jet: [
+    [0.00, [0, 0, 127]], [0.11, [0, 0, 255]], [0.25, [0, 127, 255]],
+    [0.36, [0, 255, 255]], [0.50, [127, 255, 127]], [0.64, [255, 255, 0]],
+    [0.75, [255, 127, 0]], [0.89, [255, 0, 0]], [1.00, [127, 0, 0]]
+  ],
+  hsv: [
+    [0.00, [255, 0, 0]], [0.17, [255, 255, 0]], [0.33, [0, 255, 0]],
+    [0.50, [0, 255, 255]], [0.67, [0, 0, 255]], [0.83, [255, 0, 255]],
+    [1.00, [255, 0, 0]]
+  ],
+  rainbow: [
+    [0.00, [128, 0, 255]], [0.17, [0, 0, 255]], [0.33, [0, 255, 255]],
+    [0.50, [0, 255, 0]], [0.67, [255, 255, 0]], [0.83, [255, 128, 0]],
+    [1.00, [255, 0, 0]]
+  ]
+};
+
+const colormapLabels = {
+  gist_earth: 'Earth', Greys: 'Greys', jet: 'Jet', hsv: 'HSV', rainbow: 'Rainbow'
+};
+
+function updateLegend(cmap, minE, maxE) {
+  const canvas = document.getElementById('colorbar');
+  const ctx = canvas.getContext('2d');
+  const stops = colormapStops[cmap] || colormapStops.gist_earth;
+  const grad = ctx.createLinearGradient(0, 0, canvas.width, 0);
+  stops.forEach(([stop, rgb]) => {
+    grad.addColorStop(stop, `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`);
+  });
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  document.getElementById('legend-title').textContent =
+    'Elevation \u2014 ' + (colormapLabels[cmap] || cmap);
+  document.getElementById('legend-low').textContent = minE.toFixed(1) + ' m';
+  document.getElementById('legend-mid').textContent = ((minE + maxE) / 2).toFixed(1) + ' m';
+  document.getElementById('legend-high').textContent = maxE.toFixed(1) + ' m';
+}
+
+// Initial draw with default
+updateLegend(currentColormap, elevMin, elevMax);
+
+// ========================================================
+//  Map layers
+// ========================================================
+const osmLayer = new ol.layer.Tile({ source: new ol.source.OSM(), visible: true });
+
+const satLayer = new ol.layer.Tile({
+  source: new ol.source.XYZ({
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attributions: 'Tiles &copy; Esri'
+  }),
+  visible: false
+});
+
+const orthoLayer = new ol.layer.Tile({
+  source: new ol.source.XYZ({
+    url: ORTHO_TILES_URL,
+    minZoom: 9,
+    maxZoom: 22,
+    tileSize: 256
+  }),
+  opacity: 1.0
+});
+
+const dsmLayer = new ol.layer.Tile({
+  source: new ol.source.XYZ({
+    url: '',
+    minZoom: 1,
+    maxZoom: 22,
+    tileSize: 256,
+    crossOrigin: 'anonymous'
+  }),
+  opacity: 0.85
+});
+
+// Measurement vector layer
+const measureSource = new ol.source.Vector();
+const measureLayer = new ol.layer.Vector({
+  source: measureSource,
+  style: function(feature) {
+    const geomType = feature.getGeometry().getType();
+    if (geomType === 'Point') {
+      return new ol.style.Style({
+        image: new ol.style.Circle({
+          radius: 7,
+          fill: new ol.style.Fill({ color: 'rgba(56,152,255,0.8)' }),
+          stroke: new ol.style.Stroke({ color: '#fff', width: 2 })
+        })
+      });
+    }
+    return new ol.style.Style({
+      stroke: new ol.style.Stroke({ color: '#3898ff', width: 3 }),
+      fill: new ol.style.Fill({ color: 'rgba(56,152,255,0.15)' }),
+      image: new ol.style.Circle({
+        radius: 5,
+        fill: new ol.style.Fill({ color: '#3898ff' }),
+        stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 })
+      })
+    });
+  }
+});
+
+// ========================================================
+//  Map init — fetch metadata for bounds, fallback hardcoded
+// ========================================================
+const map = new ol.Map({
+  target: 'map',
+  layers: [osmLayer, satLayer, orthoLayer, dsmLayer, measureLayer],
+  view: new ol.View({
+    center: [0, 0],
+    zoom: 13,
+    minZoom: 2,
+    maxZoom: 22
+  }),
+  controls: ol.control.defaults.defaults().extend([
+    new ol.control.ScaleLine(),
+    new ol.control.FullScreen()
+  ])
+});
+
+// Helper: update DSM tile URL via TiTiler
+function updateDsmTiles() {
+  if (!dsmCogUrl) return;
+  const tileUrl = `${API_BASE}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.png?url=${encodeURIComponent(dsmCogUrl)}&colormap_name=${currentColormap}&rescale=${elevMin},${elevMax}`;
+  dsmLayer.getSource().setUrl(tileUrl);
+  dsmLayer.getSource().refresh();
+}
+
+// Fetch config & DSM metadata, set up TiTiler tiles
+(async function initExtent() {
+  // Load config
+  try {
+    const cfgResp = await fetch(`${API_BASE}/config`);
+    if (cfgResp.ok) {
+      const cfg = await cfgResp.json();
+      if (cfg.dsm_cog_url) dsmCogUrl = cfg.dsm_cog_url;
+      if (cfg.default_colormap) currentColormap = cfg.default_colormap;
+      if (cfg.ortho_tiles_url) {
+        ORTHO_TILES_URL = cfg.ortho_tiles_url;
+        orthoLayer.getSource().setUrl(ORTHO_TILES_URL);
+      }
+      const cmSel = document.getElementById('colormap-select');
+      if (cmSel) cmSel.value = currentColormap;
+    }
+  } catch (e) { console.warn('Could not fetch config.', e); }
+
+  // Load DSM metadata for extent + elevation range
+  try {
+    const resp = await fetch(`${API_BASE}/api/v1/dsm/metadata`);
+    if (!resp.ok) throw new Error('metadata fetch failed');
+    const meta = await resp.json();
+    if (meta.cog_url) dsmCogUrl = meta.cog_url;
+    if (meta.elevation_range) {
+      elevMin = meta.elevation_range.min;
+      elevMax = meta.elevation_range.max;
+    }
+    // Build TiTiler tile URL and update layer
+    updateDsmTiles();
+    updateLegend(currentColormap, elevMin, elevMax);
+
+    const b = meta.bounds_wgs84;
+    const extent = ol.proj.transformExtent(
+      [b.west, b.south, b.east, b.north], 'EPSG:4326', 'EPSG:3857'
+    );
+    map.getView().fit(extent, { padding: [50, 50, 50, 50], maxZoom: 17 });
+  } catch (e) {
+    console.warn('Could not fetch DSM metadata, using default extent.', e);
+    const fallback = ol.proj.transformExtent(
+      [80.55, 16.27, 80.65, 16.37], 'EPSG:4326', 'EPSG:3857'
+    );
+    map.getView().fit(fallback, { padding: [50, 50, 50, 50], maxZoom: 15 });
+  }
+})();
+
+// ========================================================
+//  UI helpers
+// ========================================================
+const $  = id => document.getElementById(id);
+const showLoading = () => $('loading-overlay').classList.remove('hidden');
+const hideLoading = () => $('loading-overlay').classList.add('hidden');
+const showStatus  = msg => { const s = $('status-bar'); s.textContent = msg; s.classList.remove('hidden'); };
+const hideStatus  = () => $('status-bar').classList.add('hidden');
+
+function showResults(title, rows) {
+  $('results-title').textContent = title;
+  const body = $('results-body');
+  body.innerHTML = '';
+  rows.forEach(([label, value]) => {
+    const row = document.createElement('div');
+    row.className = 'result-row';
+    row.innerHTML = `<span class="rlabel">${label}</span><span class="rvalue">${value}</span>`;
+    body.appendChild(row);
+  });
+  $('results-panel').classList.remove('hidden');
+}
+
+function hideResults() {
+  $('results-panel').classList.add('hidden');
+  $('profile-container').classList.add('hidden');
+  if (typeof profileHighlightSource !== 'undefined') profileHighlightSource.clear();
+}
+
+$('results-close').addEventListener('click', hideResults);
+
+function fmtNum(v, d = 2) {
+  if (v === null || v === undefined || isNaN(v)) return '—';
+  return Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+// ========================================================
+//  Base map & DSM controls
+// ========================================================
+document.querySelectorAll('input[name="base"]').forEach(radio => {
+  radio.addEventListener('change', function () {
+    osmLayer.setVisible(this.value === 'osm');
+    satLayer.setVisible(this.value === 'sat');
+  });
+});
+
+// Ortho layer toggle
+const orthoToggle = $('ortho-toggle');
+orthoToggle.addEventListener('change', function () {
+  orthoLayer.setVisible(this.checked);
+});
+
+const dsmToggle   = $('dsm-toggle');
+const legendEl    = $('legend');
+const opacityCtrl = $('opacity-ctrl');
+dsmToggle.addEventListener('change', function () {
+  const on = this.checked;
+  dsmLayer.setVisible(on);
+  legendEl.classList.toggle('hidden', !on);
+  opacityCtrl.classList.toggle('hidden', !on);
+});
+
+const opacitySlider = $('opacity');
+const opacityVal   = $('opacity-val');
+opacitySlider.addEventListener('input', function () {
+  const v = parseFloat(this.value);
+  dsmLayer.setOpacity(v);
+  opacityVal.textContent = Math.round(v * 100) + '%';
+});
+
+// Colormap selector
+$('colormap-select').addEventListener('change', function () {
+  currentColormap = this.value;
+  updateDsmTiles();
+  updateLegend(currentColormap, elevMin, elevMax);
+});
+
+// ========================================================
+//  Coordinate readout
+// ========================================================
+const infoLon  = $('info-lon');
+const infoLat  = $('info-lat');
+const infoZoom = $('info-zoom');
+const infoElev = $('info-elev');
+
+map.on('pointermove', function (evt) {
+  const [lon, lat] = ol.proj.toLonLat(evt.coordinate);
+  infoLon.textContent  = lon.toFixed(6) + '°';
+  infoLat.textContent  = lat.toFixed(6) + '°';
+  infoZoom.textContent = map.getView().getZoom().toFixed(1);
+});
+
+map.getView().on('change:resolution', function () {
+  infoZoom.textContent = map.getView().getZoom().toFixed(1);
+});
+
+// ========================================================
+//  MEASUREMENT SYSTEM
+// ========================================================
+let activeTool = null;     // 'point' | 'line' | 'polygon' | null
+let drawInteraction = null;
+let modifyInteraction = null;
+let editMode = false;
+let profileChartSvg = null;
+let lastLineCoords = null;   // saved for deferred profile
+let lastLineData = null;     // saved line API response
+let lastPolygonCoords = null; // saved for volume computation
+
+const toolButtons = {
+  point:   $('btn-point'),
+  line:    $('btn-line'),
+  polygon: $('btn-polygon'),
+};
+
+// -------- Edit / Modify toggle --------
+function toggleEditMode() {
+  editMode = !editMode;
+  const btn = $('btn-edit');
+
+  if (editMode) {
+    // Turn off any active drawing tool
+    if (activeTool) setActiveTool(null);
+
+    btn.classList.add('active');
+    map.getTargetElement().style.cursor = 'pointer';
+    showStatus('Edit mode ON — drag vertices to modify features. Results update automatically.');
+
+    modifyInteraction = new ol.interaction.Modify({
+      source: measureSource,
+      style: new ol.style.Style({
+        image: new ol.style.Circle({
+          radius: 6,
+          fill: new ol.style.Fill({ color: 'rgba(255,180,0,0.9)' }),
+          stroke: new ol.style.Stroke({ color: '#fff', width: 2 })
+        })
+      })
+    });
+
+    modifyInteraction.on('modifyend', async function(evt) {
+      const features = evt.features.getArray();
+      for (const feature of features) {
+        const geom = feature.getGeometry();
+        const geomType = geom.getType();
+
+        if (geomType === 'Point') {
+          // Re-measure point
+          const [lon, lat] = ol.proj.toLonLat(geom.getCoordinates());
+          showLoading();
+          try {
+            const resp = await fetch(`${API_BASE}/api/v1/measure/point`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ lon, lat, source: 'dsm' })
+            });
+            if (!resp.ok) throw new Error(await resp.text());
+            const data = await resp.json();
+            infoElev.textContent = fmtNum(data.elevation) + ' m';
+            showResults('Point Elevation (updated)', [
+              ['Longitude', fmtNum(lon, 6) + '°'],
+              ['Latitude', fmtNum(lat, 6) + '°'],
+              ['Elevation', fmtNum(data.elevation) + ' m'],
+              ['UTM Zone', data.utm_zone || '—'],
+              ['Easting', fmtNum(data.easting) + ' m'],
+              ['Northing', fmtNum(data.northing) + ' m'],
+              ['Source', data.source || '—'],
+              ['Compute Time', fmtNum(data._compute_time_ms, 1) + ' ms'],
+            ]);
+          } catch (e) {
+            showResults('Point — Error', [['Error', e.message]]);
+          }
+          hideLoading();
+
+        } else if (geomType === 'LineString') {
+          await measureLine(geom);
+
+        } else if (geomType === 'Polygon') {
+          await measurePolygon(geom);
+        }
+      }
+    });
+
+    map.addInteraction(modifyInteraction);
+  } else {
+    btn.classList.remove('active');
+    map.getTargetElement().style.cursor = '';
+    hideStatus();
+    if (modifyInteraction) {
+      map.removeInteraction(modifyInteraction);
+      modifyInteraction = null;
+    }
+  }
+}
+
+function setActiveTool(tool) {
+  // Turn off edit mode when selecting a draw tool
+  if (editMode) {
+    editMode = false;
+    $('btn-edit').classList.remove('active');
+    if (modifyInteraction) {
+      map.removeInteraction(modifyInteraction);
+      modifyInteraction = null;
+    }
+  }
+
+  // Deactivate previous
+  if (drawInteraction) {
+    map.removeInteraction(drawInteraction);
+    drawInteraction = null;
+  }
+  hideStatus();
+
+  // Toggle off if same
+  if (activeTool === tool) {
+    activeTool = null;
+    Object.values(toolButtons).forEach(b => b.classList.remove('active'));
+    map.getTargetElement().style.cursor = '';
+    return;
+  }
+
+  activeTool = tool;
+  Object.values(toolButtons).forEach(b => b.classList.remove('active'));
+  if (toolButtons[tool]) toolButtons[tool].classList.add('active');
+  map.getTargetElement().style.cursor = 'crosshair';
+
+  if (tool === 'point') {
+    showStatus('Click on the map to measure point elevation');
+    // No draw interaction — use single click
+  } else if (tool === 'line') {
+    showStatus('Click to add vertices. Double-click to finish line.');
+    startDraw('LineString');
+  } else if (tool === 'polygon') {
+    showStatus('Click to add vertices. Double-click to close polygon.');
+    startDraw('Polygon');
+  }
+}
+
+function startDraw(type) {
+  drawInteraction = new ol.interaction.Draw({
+    source: measureSource,
+    type: type,
+    style: new ol.style.Style({
+      stroke: new ol.style.Stroke({ color: 'rgba(56,152,255,0.7)', width: 2, lineDash: [8, 6] }),
+      fill: new ol.style.Fill({ color: 'rgba(56,152,255,0.1)' }),
+      image: new ol.style.Circle({
+        radius: 5,
+        fill: new ol.style.Fill({ color: 'rgba(56,152,255,0.8)' }),
+        stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 })
+      })
+    })
+  });
+
+  drawInteraction.on('drawend', async function(evt) {
+    const geom = evt.feature.getGeometry();
+    if (activeTool === 'line') {
+      await measureLine(geom);
+    } else if (activeTool === 'polygon') {
+      await measurePolygon(geom);
+    }
+  });
+
+  map.addInteraction(drawInteraction);
+}
+
+// -------- Point click handler --------
+map.on('singleclick', async function (evt) {
+  if (activeTool !== 'point') return;
+  const [lon, lat] = ol.proj.toLonLat(evt.coordinate);
+
+  // Add marker
+  const pointFeature = new ol.Feature(new ol.geom.Point(evt.coordinate));
+  measureSource.addFeature(pointFeature);
+
+  showLoading();
+  try {
+    const resp = await fetch(`${API_BASE}/api/v1/measure/point`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lon, lat, source: 'dsm' })
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+    const data = await resp.json();
+
+    infoElev.textContent = fmtNum(data.elevation) + ' m';
+
+    showResults('Point Elevation', [
+      ['Longitude', fmtNum(lon, 6) + '°'],
+      ['Latitude', fmtNum(lat, 6) + '°'],
+      ['Elevation', fmtNum(data.elevation) + ' m'],
+      ['UTM Zone', data.utm_zone || '—'],
+      ['Easting', fmtNum(data.easting) + ' m'],
+      ['Northing', fmtNum(data.northing) + ' m'],
+      ['Source', data.source || '—'],
+      ['Compute Time', fmtNum(data._compute_time_ms, 1) + ' ms'],
+    ]);
+  } catch (e) {
+    console.error('Point measure failed:', e);
+    showResults('Point Elevation — Error', [['Error', e.message]]);
+  }
+  hideLoading();
+});
+
+// -------- Line measurement --------
+async function measureLine(geom) {
+  const coords = geom.getCoordinates().map(c => ol.proj.toLonLat(c));
+  lastLineCoords = coords;
+  lastLineData = null;
+  showLoading();
+  try {
+    // Estimate 2D length to pick chainage interval
+    const mapCoords = geom.getCoordinates();
+    let approxLen = 0;
+    for (let i = 1; i < mapCoords.length; i++) {
+      const dx = mapCoords[i][0] - mapCoords[i-1][0];
+      const dy = mapCoords[i][1] - mapCoords[i-1][1];
+      approxLen += Math.sqrt(dx*dx + dy*dy);
+    }
+    // Map coords are in EPSG:3857 (meters at equator); good enough for threshold
+    const sampleInterval = approxLen < 20 ? 0.1 : 1.0;
+
+    const resp = await fetch(`${API_BASE}/api/v1/measure/line`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ coordinates: coords, sample_interval: sampleInterval, source: 'dsm' })
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+    const data = await resp.json();
+    lastLineData = data;
+
+    showResults('Line / Distance', [
+      ['Horizontal Distance', fmtNum(data.length_2d) + ' m'],
+      ['Surface (3D) Distance', fmtNum(data.length_3d) + ' m'],
+      ['Start Elevation', fmtNum(data.start_elevation) + ' m'],
+      ['End Elevation', fmtNum(data.end_elevation) + ' m'],
+      ['Min Elevation', fmtNum(data.min_elevation) + ' m'],
+      ['Max Elevation', fmtNum(data.max_elevation) + ' m'],
+      ['Elevation Gain', fmtNum(data.elevation_gain) + ' m'],
+      ['Elevation Loss', fmtNum(data.elevation_loss) + ' m'],
+      ['Slope', fmtNum(data.slope_degrees) + '° (' + fmtNum(data.slope_percent) + '%)'],
+      ['Vertices', data.vertex_count || '—'],
+      ['Compute Time', fmtNum(data._compute_time_ms, 1) + ' ms'],
+    ]);
+
+    // Add "Generate Profile" button
+    const actionsDiv = document.createElement('div');
+    actionsDiv.className = 'result-actions';
+    actionsDiv.innerHTML = `
+      <button class="action-btn" id="btn-gen-profile">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18"/><path d="M3 17l4-5 3 2 5-7 5 4"/></svg>
+        Generate Elevation Profile
+      </button>
+    `;
+    $('results-body').appendChild(actionsDiv);
+
+    $('btn-gen-profile').addEventListener('click', function() {
+      if (lastLineData && lastLineData.profile && lastLineData.profile.length > 0) {
+        drawProfileChart(lastLineData.profile);
+        this.disabled = true;
+        this.textContent = '✓ Profile Shown';
+      }
+    });
+
+    // Auto-update profile if it's already visible or we're in edit mode
+    const profileVisible = !$('profile-container').classList.contains('hidden');
+    if ((profileVisible || editMode) && data.profile && data.profile.length > 0) {
+      drawProfileChart(data.profile);
+      const genBtn = $('btn-gen-profile');
+      if (genBtn) { genBtn.disabled = true; genBtn.textContent = '✓ Profile Shown'; }
+    }
+
+  } catch (e) {
+    console.error('Line measure failed:', e);
+    showResults('Line — Error', [['Error', e.message]]);
+  }
+  hideLoading();
+}
+
+// -------- Profile highlight source (separate layer for min/max/avg markers on map) --------
+const profileHighlightSource = new ol.source.Vector();
+const profileHighlightLayer = new ol.layer.Vector({
+  source: profileHighlightSource,
+  style: function(feature) {
+    const t = feature.get('markerType');
+    const colors = { min: '#ff4444', max: '#44ff44', avg: '#ffbb33' };
+    return new ol.style.Style({
+      image: new ol.style.Circle({
+        radius: 7,
+        fill: new ol.style.Fill({ color: colors[t] || '#fff' }),
+        stroke: new ol.style.Stroke({ color: '#fff', width: 2 })
+      }),
+      text: new ol.style.Text({
+        text: (t || '').toUpperCase(),
+        font: 'bold 9px sans-serif',
+        fill: new ol.style.Fill({ color: '#fff' }),
+        offsetY: -14,
+        stroke: new ol.style.Stroke({ color: '#000', width: 3 })
+      })
+    });
+  },
+  zIndex: 100
+});
+map.addLayer(profileHighlightLayer);
+
+function drawProfileChart(profile) {
+  const container = $('profile-container');
+  container.classList.remove('hidden');
+
+  const chartDiv = $('profile-chart');
+  chartDiv.innerHTML = '';
+  profileHighlightSource.clear();
+
+  // Remove old stats overlay if any
+  const oldStats = document.getElementById('profile-stats');
+  if (oldStats) oldStats.remove();
+
+  // Parse data — keep easting/northing for map highlighting
+  const data = profile.map(p => ({
+    dist: +(p.chainage ?? p.distance_m ?? p.dist_m ?? 0),
+    elev: +(p.elevation ?? p.elevation_m ?? p.z ?? 0),
+    easting: +(p.easting ?? 0),
+    northing: +(p.northing ?? 0)
+  })).filter(d => !isNaN(d.dist) && !isNaN(d.elev));
+
+  if (data.length === 0) return;
+
+  // Dimensions
+  const margin = { top: 12, right: 20, bottom: 36, left: 52 };
+  const rect = chartDiv.getBoundingClientRect();
+  const fullW = rect.width - margin.left - margin.right;
+  const fullH = rect.height - margin.top - margin.bottom;
+
+  // Original domains (for Home reset)
+  const xDomainOrig = d3.extent(data, d => d.dist);
+  const yExtent = d3.extent(data, d => d.elev);
+  const yPad = (yExtent[1] - yExtent[0]) * 0.08 || 1;
+  const yDomainOrig = [yExtent[0] - yPad, yExtent[1] + yPad];
+
+  // Scales
+  const x = d3.scaleLinear().domain([...xDomainOrig]).range([0, fullW]);
+  const y = d3.scaleLinear().domain([...yDomainOrig]).range([fullH, 0]);
+
+  // SVG
+  const svgEl = d3.select(chartDiv).append('svg')
+    .attr('width', fullW + margin.left + margin.right)
+    .attr('height', fullH + margin.top + margin.bottom);
+
+  // Clip path for zoomed content
+  svgEl.append('defs').append('clipPath').attr('id', 'profile-clip')
+    .append('rect').attr('width', fullW).attr('height', fullH);
+
+  const svg = svgEl.append('g')
+    .attr('transform', `translate(${margin.left},${margin.top})`);
+
+  const clipG = svg.append('g').attr('clip-path', 'url(#profile-clip)');
+
+  // Grid lines
+  const gridG = clipG.append('g').attr('class', 'profile-grid');
+  // Area
+  const areaGen = d3.area()
+    .x(d => x(d.dist)).y0(fullH).y1(d => y(d.elev)).curve(d3.curveMonotoneX);
+  const areaPath = clipG.append('path').datum(data).attr('class', 'profile-area').attr('d', areaGen);
+  // Line
+  const lineGen = d3.line()
+    .x(d => x(d.dist)).y(d => y(d.elev)).curve(d3.curveMonotoneX);
+  const linePath = clipG.append('path').datum(data).attr('class', 'profile-line').attr('d', lineGen);
+
+  // Selection highlight rect + markers inside clip
+  const selRect = clipG.append('rect').attr('class', 'profile-selection').style('display', 'none');
+  const avgLine = clipG.append('line').attr('class', 'profile-avg-line').style('display', 'none');
+  const minDot = clipG.append('circle').attr('class', 'profile-min-marker').attr('r', 5).style('display', 'none');
+  const maxDot = clipG.append('circle').attr('class', 'profile-max-marker').attr('r', 5).style('display', 'none');
+
+  // Axes groups
+  const xAxisG = svg.append('g').attr('class', 'profile-axis')
+    .attr('transform', `translate(0,${fullH})`);
+  const yAxisG = svg.append('g').attr('class', 'profile-axis');
+
+  // Axis labels
+  xAxisG.append('text').attr('x', fullW / 2).attr('y', 30)
+    .attr('fill', '#aaa').attr('text-anchor', 'middle').attr('font-size', 10)
+    .text('Distance (m)');
+  yAxisG.append('text').attr('x', -fullH / 2).attr('y', -40)
+    .attr('fill', '#aaa').attr('text-anchor', 'middle')
+    .attr('transform', 'rotate(-90)').attr('font-size', 10)
+    .text('Elevation (m)');
+
+  function updateAxes() {
+    gridG.selectAll('line').remove();
+    gridG.selectAll('line').data(y.ticks(5)).join('line')
+      .attr('x1', 0).attr('x2', fullW)
+      .attr('y1', d => y(d)).attr('y2', d => y(d));
+    xAxisG.call(d3.axisBottom(x).ticks(8).tickFormat(d => d + ''));
+    yAxisG.call(d3.axisLeft(y).ticks(5).tickFormat(d => d.toFixed(1)));
+  }
+  updateAxes();
+
+  function updatePaths() {
+    areaPath.attr('d', areaGen);
+    linePath.attr('d', lineGen);
+  }
+
+  // Tooltip + crosshair
+  const tooltip = d3.select(chartDiv).append('div')
+    .attr('class', 'profile-tooltip').style('opacity', 0);
+  const crosshairV = clipG.append('line').attr('class', 'profile-crosshair').style('opacity', 0);
+  const crosshairH = clipG.append('line').attr('class', 'profile-crosshair').style('opacity', 0);
+  const dot = clipG.append('circle').attr('class', 'profile-dot').attr('r', 4).style('opacity', 0);
+
+  const bisect = d3.bisector(d => d.dist).left;
+
+  // Stats overlay
+  const statsDiv = document.createElement('div');
+  statsDiv.id = 'profile-stats';
+  statsDiv.style.display = 'none';
+  chartDiv.appendChild(statsDiv);
+
+  // ---- Selection state ----
+  let selectMode = false;
+  let brushG = null;
+
+  function clearSelection() {
+    selRect.style('display', 'none');
+    avgLine.style('display', 'none');
+    minDot.style('display', 'none');
+    maxDot.style('display', 'none');
+    statsDiv.style.display = 'none';
+    profileHighlightSource.clear();
+  }
+
+  function showSelectionStats(d0, d1) {
+    // Get data in range
+    const subset = data.filter(d => d.dist >= d0 && d.dist <= d1);
+    if (subset.length < 2) { clearSelection(); return; }
+
+    const elevs = subset.map(d => d.elev);
+    const minVal = Math.min(...elevs);
+    const maxVal = Math.max(...elevs);
+    const avgVal = elevs.reduce((a, b) => a + b, 0) / elevs.length;
+    const minPt = subset.find(d => d.elev === minVal);
+    const maxPt = subset.find(d => d.elev === maxVal);
+    const selLen = d1 - d0;
+    const deltaElev = subset[subset.length - 1].elev - subset[0].elev;
+    const slopePct = selLen > 0 ? (deltaElev / selLen) * 100 : 0;
+    const slopeDeg = Math.atan2(Math.abs(deltaElev), selLen) * (180 / Math.PI);
+
+    // Highlight rect in chart
+    selRect.attr('x', x(d0)).attr('y', 0).attr('width', x(d1) - x(d0)).attr('height', fullH)
+      .style('display', null);
+
+    // Avg line
+    avgLine.attr('x1', x(d0)).attr('x2', x(d1))
+      .attr('y1', y(avgVal)).attr('y2', y(avgVal)).style('display', null);
+
+    // Min / Max dots
+    minDot.attr('cx', x(minPt.dist)).attr('cy', y(minPt.elev)).style('display', null);
+    maxDot.attr('cx', x(maxPt.dist)).attr('cy', y(maxPt.elev)).style('display', null);
+
+    // Stats overlay
+    statsDiv.innerHTML = `
+      <span class="ps-label">Range:</span> ${fmtNum(d0,1)} — ${fmtNum(d1,1)} m (${fmtNum(selLen,1)} m)<br>
+      <span class="ps-min">&#x25CF; Min:</span> ${fmtNum(minVal)} m @ ${fmtNum(minPt.dist,1)} m<br>
+      <span class="ps-max">&#x25CF; Max:</span> ${fmtNum(maxVal)} m @ ${fmtNum(maxPt.dist,1)} m<br>
+      <span class="ps-avg">— Avg:</span> ${fmtNum(avgVal)} m<br>
+      <span class="ps-slope">Slope:</span> ${fmtNum(slopeDeg,1)}° (${fmtNum(slopePct,1)}%) &Delta;${fmtNum(deltaElev)} m
+    `;
+    statsDiv.style.display = 'block';
+
+    // Highlight min/max/avg on the map
+    profileHighlightSource.clear();
+    const utmEpsg = 32644; // DSM is in EPSG:32644
+    const fromUtm = ol.proj.getTransform(`EPSG:${utmEpsg}`, 'EPSG:3857');
+
+    if (minPt.easting && minPt.northing) {
+      const mc = fromUtm([minPt.easting, minPt.northing]);
+      const f = new ol.Feature(new ol.geom.Point(mc));
+      f.set('markerType', 'min');
+      profileHighlightSource.addFeature(f);
+    }
+    if (maxPt.easting && maxPt.northing) {
+      const mc = fromUtm([maxPt.easting, maxPt.northing]);
+      const f = new ol.Feature(new ol.geom.Point(mc));
+      f.set('markerType', 'max');
+      profileHighlightSource.addFeature(f);
+    }
+    // Avg point — interpolate position
+    const avgPt = subset.reduce((best, d) => Math.abs(d.elev - avgVal) < Math.abs(best.elev - avgVal) ? d : best, subset[0]);
+    if (avgPt.easting && avgPt.northing) {
+      const mc = fromUtm([avgPt.easting, avgPt.northing]);
+      const f = new ol.Feature(new ol.geom.Point(mc));
+      f.set('markerType', 'avg');
+      profileHighlightSource.addFeature(f);
+    }
+  }
+
+  // ---- Brush for area selection ----
+  function enableBrush() {
+    if (brushG) brushG.remove();
+    const brush = d3.brushX()
+      .extent([[0, 0], [fullW, fullH]])
+      .on('brush end', function(event) {
+        if (!event.selection) { clearSelection(); return; }
+        const [px0, px1] = event.selection;
+        showSelectionStats(x.invert(px0), x.invert(px1));
+      });
+    brushG = clipG.append('g').attr('class', 'd3-brush').call(brush);
+  }
+
+  function disableBrush() {
+    if (brushG) { brushG.remove(); brushG = null; }
+    clearSelection();
+  }
+
+  // ---- Zoom ----
+  function zoomBy(factor) {
+    const [d0, d1] = x.domain();
+    const center = (d0 + d1) / 2;
+    const halfSpan = (d1 - d0) / 2 / factor;
+    x.domain([Math.max(xDomainOrig[0], center - halfSpan), Math.min(xDomainOrig[1], center + halfSpan)]);
+    // Refit y to visible data
+    const visible = data.filter(d => d.dist >= x.domain()[0] && d.dist <= x.domain()[1]);
+    if (visible.length > 0) {
+      const ye = d3.extent(visible, d => d.elev);
+      const yp = (ye[1] - ye[0]) * 0.08 || 1;
+      y.domain([ye[0] - yp, ye[1] + yp]);
+    }
+    updateAxes(); updatePaths();
+    if (selectMode && brushG) { disableBrush(); enableBrush(); }
+  }
+
+  function resetZoom() {
+    x.domain([...xDomainOrig]);
+    y.domain([...yDomainOrig]);
+    updateAxes(); updatePaths();
+    if (selectMode && brushG) { disableBrush(); enableBrush(); }
+  }
+
+  // ---- Hover overlay (on top of brush) ----
+  const hoverRect = clipG.append('rect')
+    .attr('width', fullW).attr('height', fullH)
+    .attr('fill', 'transparent')
+    .style('pointer-events', 'all')
+    .on('mousemove', function(event) {
+      const [mx] = d3.pointer(event);
+      const distVal = x.invert(mx);
+      const idx = Math.min(bisect(data, distVal), data.length - 1);
+      const d = data[idx];
+      if (!d) return;
+      const px = x(d.dist), py = y(d.elev);
+
+      dot.attr('cx', px).attr('cy', py).style('opacity', 1);
+      crosshairV.attr('x1', px).attr('x2', px).attr('y1', 0).attr('y2', fullH).style('opacity', 1);
+      crosshairH.attr('x1', 0).attr('x2', fullW).attr('y1', py).attr('y2', py).style('opacity', 1);
+
+      tooltip.html(`<strong>${fmtNum(d.dist, 1)} m</strong><br>Elev: ${fmtNum(d.elev)} m`)
+        .style('left', (px + margin.left + 12) + 'px')
+        .style('top', (py + margin.top - 12) + 'px')
+        .style('opacity', 1);
+    })
+    .on('mouseleave', function() {
+      dot.style('opacity', 0);
+      crosshairV.style('opacity', 0);
+      crosshairH.style('opacity', 0);
+      tooltip.style('opacity', 0);
+    });
+
+  // ---- Wire toolbar buttons ----
+  $('prof-zoom-in').onclick = () => zoomBy(1.5);
+  $('prof-zoom-out').onclick = () => zoomBy(1 / 1.5);
+  $('prof-home').onclick = () => { resetZoom(); clearSelection(); };
+  $('prof-select').onclick = function() {
+    selectMode = !selectMode;
+    this.classList.toggle('active', selectMode);
+    if (selectMode) {
+      hoverRect.style('pointer-events', 'none');
+      enableBrush();
+    } else {
+      hoverRect.style('pointer-events', 'all');
+      disableBrush();
+    }
+  };
+
+  profileChartSvg = svg;
+}
+
+// -------- Polygon measurement --------
+async function measurePolygon(geom) {
+  const coords = geom.getCoordinates()[0].map(c => ol.proj.toLonLat(c));
+  lastPolygonCoords = coords;
+  showLoading();
+  try {
+    const resp = await fetch(`${API_BASE}/api/v1/measure/polygon`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ coordinates: coords, source: 'dsm', resolution: 0.5 })
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+    const data = await resp.json();
+
+    const rows = [
+      ['Area (2D)', fmtArea(data.area_2d)],
+      ['Area (3D / Surface)', fmtArea(data.area_3d)],
+      ['Perimeter (2D)', fmtNum(data.perimeter_2d) + ' m'],
+      ['Perimeter (3D)', fmtNum(data.perimeter_3d) + ' m'],
+      ['Min Elevation', fmtNum(data.min_elevation) + ' m'],
+      ['Max Elevation', fmtNum(data.max_elevation) + ' m'],
+      ['Mean Elevation', fmtNum(data.avg_elevation) + ' m'],
+      ['Std Elevation', fmtNum(data.std_elevation) + ' m'],
+      ['Vertices', data.vertex_count || '—'],
+      ['TIN Triangles', data.tin_triangles || '—'],
+      ['Compute Time', fmtNum(data._compute_time_ms, 1) + ' ms'],
+    ];
+
+    showResults('Polygon Measurement', rows);
+
+    // Add volume computation section
+    const volSection = document.createElement('div');
+    volSection.className = 'volume-options';
+    volSection.innerHTML = `
+      <label>Reference Plane for Volume</label>
+      <select id="vol-ref-select">
+        <option value="tin">TIN (Triangulated)</option>
+        <option value="bestfit">Best Fit Plane</option>
+        <option value="min">Min Elevation</option>
+        <option value="max">Max Elevation</option>
+        <option value="avg">Average Elevation</option>
+        <option value="custom">Custom Elevation</option>
+      </select>
+      <input type="number" id="vol-custom-elev" placeholder="Custom elevation (m)" style="display:none;" step="0.01" />
+      <button class="action-btn" id="btn-compute-volume">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        Compute Volume
+      </button>
+    `;
+    $('results-body').appendChild(volSection);
+
+    // Show/hide custom elevation input
+    $('vol-ref-select').addEventListener('change', function() {
+      $('vol-custom-elev').style.display = this.value === 'custom' ? 'block' : 'none';
+    });
+
+    // Volume compute button
+    $('btn-compute-volume').addEventListener('click', async function() {
+      const btn = this;
+      const ref = $('vol-ref-select').value;
+      const customElev = ref === 'custom' ? parseFloat($('vol-custom-elev').value) : null;
+
+      if (ref === 'custom' && (isNaN(customElev) || customElev === null)) {
+        alert('Please enter a valid custom elevation value.');
+        return;
+      }
+
+      btn.classList.add('computing');
+      btn.innerHTML = '<span class="spinner" style="width:14px;height:14px;border-width:2px;"></span> Computing...';
+
+      try {
+        await computeVolume(lastPolygonCoords, ref, customElev);
+      } finally {
+        btn.classList.remove('computing');
+        btn.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+          Recompute Volume
+        `;
+      }
+    });
+
+  } catch (e) {
+    console.error('Polygon measure failed:', e);
+    showResults('Polygon — Error', [['Error', e.message]]);
+  }
+  hideLoading();
+}
+
+function fmtArea(m2) {
+  if (m2 === null || m2 === undefined || isNaN(m2)) return '—';
+  if (m2 >= 1e6) return fmtNum(m2 / 1e6) + ' km²';
+  if (m2 >= 1e4) return fmtNum(m2 / 1e4) + ' ha';
+  return fmtNum(m2) + ' m²';
+}
+
+// -------- Volume computation (inside polygon) --------
+async function computeVolume(coords, reference, customElev) {
+  showLoading();
+  try {
+    const body = { coordinates: coords, reference, source: 'dsm', resolution: 0.5 };
+    if (reference === 'custom' && customElev !== null) {
+      body.custom_elevation = customElev;
+    }
+
+    const resp = await fetch(`${API_BASE}/api/v1/measure/volume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+    const data = await resp.json();
+
+    // Remove old volume results if any
+    const oldVol = document.querySelector('.volume-results');
+    if (oldVol) oldVol.remove();
+
+    // Append volume results below the volume options
+    const volResults = document.createElement('div');
+    volResults.className = 'volume-results';
+    volResults.innerHTML = `<h4>Volume Results — ${(data.reference_method || reference).toUpperCase()}</h4>`;
+
+    const volRows = [
+      ['Cut Volume', fmtVolume(data.cut_volume)],
+      ['Fill Volume', fmtVolume(data.fill_volume)],
+      ['Net Volume', fmtVolume(data.net_volume)],
+      ['Reference Method', data.reference_method || reference],
+      ['Reference Elevation', fmtNum(data.reference_elevation) + ' m'],
+      ['Area (2D)', fmtArea(data.area_2d)],
+      ['Area (3D)', fmtArea(data.area_3d)],
+      ['Min Elevation', fmtNum(data.min_elevation) + ' m'],
+      ['Max Elevation', fmtNum(data.max_elevation) + ' m'],
+      ['Grid Points', data.grid_points || '—'],
+      ['TIN Triangles', data.tin_triangles || '—'],
+      ['Compute Time', fmtNum(data._compute_time_ms, 1) + ' ms'],
+    ];
+
+    volRows.forEach(([label, value]) => {
+      const row = document.createElement('div');
+      row.className = 'result-row';
+      row.innerHTML = `<span class="rlabel">${label}</span><span class="rvalue">${value}</span>`;
+      volResults.appendChild(row);
+    });
+
+    $('results-body').appendChild(volResults);
+
+    // Scroll to volume results
+    volResults.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  } catch (e) {
+    console.error('Volume compute failed:', e);
+    const errDiv = document.createElement('div');
+    errDiv.className = 'volume-results';
+    errDiv.innerHTML = `<h4>Volume — Error</h4><div class="result-row"><span class="rlabel">Error</span><span class="rvalue">${e.message}</span></div>`;
+    $('results-body').appendChild(errDiv);
+  }
+  hideLoading();
+}
+
+function fmtVolume(m3) {
+  if (m3 === null || m3 === undefined || isNaN(m3)) return '—';
+  if (Math.abs(m3) >= 1e6) return fmtNum(m3 / 1e6) + ' Mm³';
+  if (Math.abs(m3) >= 1e3) return fmtNum(m3 / 1e3) + ' k m³';
+  return fmtNum(m3) + ' m³';
+}
+
+// ========================================================
+//  Toolbar button wiring
+// ========================================================
+$('btn-point').addEventListener('click',   () => setActiveTool('point'));
+$('btn-line').addEventListener('click',    () => setActiveTool('line'));
+$('btn-polygon').addEventListener('click', () => setActiveTool('polygon'));
+$('btn-edit').addEventListener('click',    () => toggleEditMode());
+
+$('btn-clear').addEventListener('click', () => {
+  measureSource.clear();
+  hideResults();
+  $('profile-container').classList.add('hidden');
+  if (typeof profileHighlightSource !== 'undefined') profileHighlightSource.clear();
+  if (editMode) toggleEditMode();
+  setActiveTool(null);
+  infoElev.textContent = '—';
+});
+
+// ========================================================
+//  Keyboard shortcuts
+// ========================================================
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') {
+    setActiveTool(null);
+  }
+});
+</script>
+
+</body>
+</html>

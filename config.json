@@ -1,0 +1,22 @@
+{
+    "dsm_cog_url": "https://terramap3d-webapp.s3.ap-south-1.amazonaws.com/site_001/01/dsm/dsm_web/dsm_cog.tif",
+    "ortho_tiles_url": "https://terramap3d-webapp.s3.ap-south-1.amazonaws.com/site_001/01/ortho_tiles/tile/{z}/{x}/{-y}.png",
+    "ept_url": "",
+    "default_colormap": "gist_earth",
+
+    "server": {
+        "host": "0.0.0.0",
+        "port": 8001,
+        "log_level": "info"
+    },
+
+    "frontend": {
+        "port": 8080
+    },
+
+    "gdal": {
+        "vsi_cache_size_mb": 5,
+        "http_multiplex": true,
+        "merge_consecutive_ranges": true
+    }
+}
